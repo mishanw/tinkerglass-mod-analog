@@ -361,12 +361,13 @@ static void *worker(void *arg)
                 see_through_start(H);
                 clip_poll_start(H);
                 stock_ui_start(H);
-            }
+            } else stock_ui_no_lookup();
             return NULL;
         }
         usleep(250 * 1000);
     }
     NOTE(TG_WARN, "not installed: libew_gls.so never loaded");
+    stock_ui_no_lookup();
     return NULL;
 }
 

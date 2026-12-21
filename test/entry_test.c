@@ -498,6 +498,8 @@ int main(void)
     /* analog that was on last takes the radio once the UI has its aircraft type, or after TYPE_WAIT_S without one */
     CHECK(!test_resume_due(0, 0) && test_resume_due(0, 1), "it waits for the UI's aircraft type, and goes as soon as it is there");
     CHECK(!test_resume_due(TYPE_WAIT_S * 1000 / POLL_MS - 1, 0) && test_resume_due(TYPE_WAIT_S * 1000 / POLL_MS, 0), "without one it goes all the same, after TYPE_WAIT_S");
+    CHECK(!stock_ui_type_ready(0, 0, 0) && !stock_ui_type_ready(0, 1, 1), "while the UI's symbols are still looked up the type is not there yet");
+    CHECK(stock_ui_type_ready(1, 0, 0) && !stock_ui_type_ready(1, 1, 0) && stock_ui_type_ready(1, 1, 1), "once looked up: there where this UI cannot tell, else when the UI has it");
     CHECK(test_home(home, sizeof home, "", "", 0, 0, 0, 0) > 0 &&
           !strcmp(home, "pid=7\nstart=9\ntone=grey\nvalue=Off\ndetail=No channel yet\nshort=Off\npill=picture grey -\n"), "off, nothing remembered");
     test_home(home, sizeof home, "mode=0\nlocked=1\nband=R\nchannel=4\nfreq_mhz=5806\n", "", 0, 0, 0, 0);

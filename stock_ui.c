@@ -236,6 +236,7 @@ static void *(*g_auto_object)(void *, void *);
 static void *g_product, *g_product_class;
 static int (*g_product_get)(void *);
 static int g_type_known;                /* the UI has its aircraft type: 0 until it asked the stock service */
+static int g_looked_up;                 /* g_product_get is final */
 
 EXPORT void DeviceMiscProductType_OnSetValue(void *self, int type)
 {
@@ -277,8 +278,11 @@ static void watch_type(void)
 
 int stock_ui_type_known(void)
 {
-    return !g_product_get || __atomic_load_n(&g_type_known, __ATOMIC_ACQUIRE);
+    const int looked_up = __atomic_load_n(&g_looked_up, __ATOMIC_ACQUIRE);
+    return stock_ui_type_ready(looked_up, looked_up && g_product_get, __atomic_load_n(&g_type_known, __ATOMIC_ACQUIRE));
 }
+
+void stock_ui_no_lookup(void) { __atomic_store_n(&g_looked_up, 1, __ATOMIC_RELEASE); }
 
 static void watch_aircraft(void *root);
 EXPORT int CoreRoot__DoesNeedUpdate(void *root)     /* every round of the UI's loop; core.display does the same */
@@ -635,6 +639,7 @@ void stock_ui_start(const tg_host *host)
         *(void **)&g_auto_object = tg_sym("EwGetAutoObject");
     }
     if (g_auto_object) *(void **)&g_product_get = tg_sym("DeviceMiscProductType_OnGetValue");
+    __atomic_store_n(&g_looked_up, 1, __ATOMIC_RELEASE);
     A.status = tg_sym("DuOSDgCommonStatus");
     A.status_class = tg_sym("__vmt_DuOSDCommonStatus");
     *(void **)&A.connected = tg_sym("DuOSDCommonStatus_OnGetIsUavConnectedProp");

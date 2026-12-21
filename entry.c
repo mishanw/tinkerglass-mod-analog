@@ -562,6 +562,10 @@ static void *worker(void *arg)
         home_step();
         usleep(POLL_MS * 1000);
     }
+    if (resume) {               /* the rounds it did not wait no longer hold the UI as analog */
+        g_coming -= TYPE_WAIT_S * 1000 / POLL_MS - waited;
+        if (g_coming < 0) g_coming = 0;
+    }
     if (resume && !stock_ui_type_known()) TG_LOG(H, TG_WARN, "the UI has no aircraft type after %d s: analog takes the radio all the same", START_AFTER_S + TYPE_WAIT_S);
     else if (waited) TG_LOG(H, TG_INFO, "waited %d ms for the UI's aircraft type", waited * POLL_MS);
     service_resume();
