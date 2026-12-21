@@ -234,6 +234,8 @@ static volatile int g_type_waits;
 static int g_type;
 static void *(*g_auto_object)(void *, void *);
 static void *g_product, *g_product_class;
+static int (*g_product_get)(void *);
+static int g_type_known;                /* the UI has its aircraft type: 0 until it asked the stock service */
 
 EXPORT void DeviceMiscProductType_OnSetValue(void *self, int type)
 {
@@ -261,11 +263,29 @@ static void set_type(void *arg)
     DeviceMiscProductType_OnSetValue(g_auto_object(g_product, g_product_class), g_type);
 }
 
+/* The type is 0 until the UI asked the radio's stock service for it. Without one its OSD layer stays pending
+ * and no view has the focus, so OK opens no menu (2026-12-20, analog took the radio 0.3 s before the UI asked). */
+static void watch_type(void)
+{
+    if (__atomic_load_n(&g_type_known, __ATOMIC_RELAXED) || !g_product_get) return;
+    void *p = g_auto_object(g_product, g_product_class);
+    const int type = p ? g_product_get(p) : 0;
+    if (!type) return;
+    __atomic_store_n(&g_type_known, 1, __ATOMIC_RELEASE);
+    TG_LOG(H, TG_INFO, "the UI has its aircraft type (%d)", type);
+}
+
+int stock_ui_type_known(void)
+{
+    return !g_product_get || __atomic_load_n(&g_type_known, __ATOMIC_ACQUIRE);
+}
+
 static void watch_aircraft(void *root);
 EXPORT int CoreRoot__DoesNeedUpdate(void *root)     /* every round of the UI's loop; core.display does the same */
 {
     REAL(int, CoreRoot__DoesNeedUpdate, void *);
     __atomic_store_n(&g_root, root, __ATOMIC_RELAXED);
+    watch_type();
     watch_aircraft(root);
     return real ? real(root) : 0;
 }
@@ -614,6 +634,7 @@ void stock_ui_start(const tg_host *host)
         g_product_class = tg_sym("__vmt_DeviceMiscProductType");
         *(void **)&g_auto_object = tg_sym("EwGetAutoObject");
     }
+    if (g_auto_object) *(void **)&g_product_get = tg_sym("DeviceMiscProductType_OnGetValue");
     A.status = tg_sym("DuOSDgCommonStatus");
     A.status_class = tg_sym("__vmt_DuOSDCommonStatus");
     *(void **)&A.connected = tg_sym("DuOSDCommonStatus_OnGetIsUavConnectedProp");

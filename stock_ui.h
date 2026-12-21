@@ -39,6 +39,8 @@ void stock_ui_refuse_later(const char *why);
 void stock_ui_row(int row);
 /* UI thread: a new ResourcesBitmap with the ANALOG tile's picture, or NULL */
 void *stock_ui_icon(void);
+/* Any thread: the UI has the aircraft type from the radio's stock service; 1 also where this UI cannot tell */
+int stock_ui_type_known(void);
 /* aircraft_switch.c: an aircraft was chosen. 1 = the entry worker will see it */
 int request_digital(void);
 
