@@ -268,7 +268,9 @@ static void set_type(void *arg)
  * and no view has the focus, so OK opens no menu (2026-12-20, analog took the radio 0.3 s before the UI asked). */
 static void watch_type(void)
 {
-    if (__atomic_load_n(&g_type_known, __ATOMIC_RELAXED) || !g_product_get) return;
+    /* the entry worker writes the pointers before it publishes g_looked_up */
+    if (__atomic_load_n(&g_type_known, __ATOMIC_RELAXED) || !__atomic_load_n(&g_looked_up, __ATOMIC_ACQUIRE) || !g_product_get)
+        return;
     void *p = g_auto_object(g_product, g_product_class);
     const int type = p ? g_product_get(p) : 0;
     if (!type) return;
