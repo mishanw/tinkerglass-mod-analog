@@ -23,6 +23,7 @@ typedef struct {
     uint8_t click[FIELD_H][FIELD_W / 8];    /* per line, the decoder's click marks, a bit a pixel */
     uint8_t y[FIELD_H][FIELD_W];
     uint8_t c[2][FIELD_H][FIELD_W / 2];     /* Cb, Cr */
+    uint8_t colour[FIELD_H], core[FIELD_H]; /* per line, the decoder's line_colour and line_core */
 } field_t;
 
 /* Which field is it? The decoder measures where in a line the vertical sync began: at the start
@@ -43,7 +44,8 @@ void field_lines_from_argb(field_t *f, const uint32_t *argb, int line0, int line
  * Lines torn by a short burst (Wi-Fi: 5 to 15 lines) are replaced by those of one frame ago, as long as the
  * picture around them is clean and not more than HOLD_MAX times in a row: what comes in from a weak
  * transmitter is shown as it is, never held. With g_hold_lost, lines with nothing of the picture left (the signal gone) are
- * held too, however many, up to HOLD_MAX times. */
+ * held too, however many, up to HOLD_MAX times.
+ * A weak signal's colour (field->colour) is averaged further, and only then is the faint part taken out that is noise. */
 #define BURST_BEGIN 5           /* line_noise; bright spots and text stay below */
 #define BURST_GOES_ON 3
 #define BURST_LINES 32          /* torn lines, of the last few hundred, that are still bursts */
