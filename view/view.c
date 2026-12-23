@@ -610,13 +610,15 @@ static void headband_heard(uint32_t run, const hb_report_t *r, int signal) {
 static iqlp_t g_iq;
 static follow_t g_carrier;
 static int g_iq_lowpass, g_iq_follow;
+static uint32_t g_iq_run;
 static void iq_begin(block_t *b) {
     const int lowpass = __atomic_load_n(&g_lowpass, __ATOMIC_RELAXED);
     /* its measure of the noise needs a stream with noise from end to end: not the radio's 10 MHz filter */
     const int follow = __atomic_load_n(&g_follow, __ATOMIC_RELAXED) && (g_flags & IQP_F_BW(15)) == IQP_F_BW(5);
-    if (lowpass != g_iq_lowpass || follow != g_iq_follow || b->lost) iqlp_reset(&g_iq);     /* no history across a gap */
-    if (follow != g_iq_follow) follow_reset(&g_carrier); else if (b->lost) follow_gap(&g_carrier);
-    g_iq_lowpass = lowpass; g_iq_follow = follow;
+    const int anew = b->run != g_iq_run;        /* a stream begun again says nothing of samples lost */
+    if (lowpass != g_iq_lowpass || follow != g_iq_follow || anew || b->lost) iqlp_reset(&g_iq);     /* no history across a gap */
+    if (follow != g_iq_follow || anew) follow_reset(&g_carrier); else if (b->lost) follow_gap(&g_carrier);
+    g_iq_lowpass = lowpass; g_iq_follow = follow; g_iq_run = b->run;
     b->hidden = follow ? follow_noise(&g_carrier) : 0;
 }
 static void iq_part(int from, int to, const uint8_t *lut) {

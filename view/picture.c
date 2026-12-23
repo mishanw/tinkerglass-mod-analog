@@ -922,10 +922,11 @@ void field_calm(calm_t *m, field_t *f, int line0, int line1) {
         if ((torn || after) && m->held[k][l] < HOLD_MAX && (m->torn < BURST_LINES * 256 || (lost_ok && f->noise[l] >= LOST_NOISE))) {
             m->held[k][l]++;
             memcpy(f->y[l], m->y[k][l], FIELD_W);
-            if (f->colour[l]) calm_colour(f->c[0][l], f->c[1][l], m->c[k][0][l], m->c[k][1][l], f->colour[l], f->core[l], COLOUR_HELD);
+            if (m->colour[k][l]) calm_colour(f->c[0][l], f->c[1][l], m->c[k][0][l], m->c[k][1][l], m->colour[k][l], m->core[k][l], COLOUR_HELD);
             else for (int p = 0; p < 2; p++) memcpy(f->c[p][l], m->c[k][p][l], FIELD_W / 2);
         } else {
             if (!torn) m->held[k][l] = 0;
+            m->colour[k][l] = f->colour[l]; m->core[k][l] = f->core[l];
             if (!on) {
                 memcpy(m->y[k][l], f->y[l], FIELD_W);
                 if (f->colour[l]) calm_colour(f->c[0][l], f->c[1][l], m->c[k][0][l], m->c[k][1][l], f->colour[l], f->core[l], COLOUR_ALONE);

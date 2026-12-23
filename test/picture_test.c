@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
-#define WEAK_COLOUR_SUM 0xf7d125c2u
+#define WEAK_COLOUR_SUM 0x1c80320du
 #define CALM_SUM 0x6b3cec33u
 
 static int fails;
@@ -327,6 +327,17 @@ static void weak_colour(void) {
     for (int i = 0; i < 2; i++) { weak_field_of(i & 1, 24, 11, 0, 0, 0, 0); memset(f.noise, LOST_NOISE, sizeof f.noise); calm_all(&m); }
     const double held = colour_mean(20, 300, &sd);
     CHECK(held > 45, "lost lines: %.1f of a colour of 57", held);
+    /* and look the same when the decoder, with temporal_filter just off, takes the faint colour out itself again */
+    double still[2];
+    for (int off = 0; off < 2; off++) {
+        memset(&m, 0, sizeof m); rs = 23;
+        for (int i = 0; i < 12; i++) { weak_field_of(i & 1, 24, 11, 0, 0, 0, 0); calm_all(&m); }
+        g_calm = !off;
+        for (int i = 0; i < 2; i++) { weak_field_of(i & 1, off ? 0 : 24, 11, 0, 0, 0, 0); memset(f.noise, LOST_NOISE, sizeof f.noise); calm_all(&m); }
+        g_calm = 1;
+        (void)colour_mean(20, 300, &still[off]);
+    }
+    CHECK(fabs(still[0] - still[1]) < 0.01, "grey lines held: noise %.1f, with temporal_filter off %.1f", still[0], still[1]);
     memset(f.colour, 0, sizeof f.colour);
     printf("weak colour: %.1f of 12.0 kept, grey %.1f, %.1f left behind, %.1f held\n", kept, grey, left, held);
 }
