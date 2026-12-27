@@ -633,6 +633,7 @@ PER_WIDTH void rows_down(const scaler_t *s, const field_t *f, uint8_t *y, uint8_
         for (int j = 0; j < k; j++)
             for (int x = 0; x < width; x++) o[j][x] = tap4(r[0][x], r[1][x], r[2][x], r[3][x], t[j].w);
 #endif
+        if (!amt && s->osd <= 0) continue;              /* sharpen off and no OSD rule: nothing to peak or re-lay */
         if (amt) peak_rows(o, k, width, amt);           /* luma peaking, before text_row re-lays the OSD */
         if (text.line != line) text_blocks(s, f, line, &text, width);
         if (text.n) {
@@ -718,6 +719,7 @@ ONE_WIDTH void down_2x(scaler_t *s, const field_t *f, uint8_t *y, uint8_t *uv, i
         for (int j = 0; j < k; j++)
             for (int x = 0; x < FIELD_W; x++) o[j][2 * x] = o[j][2 * x + 1] = tap4(r[0][x], r[1][x], r[2][x], r[3][x], t[j].w);
 #endif
+        if (!amt && s->osd <= 0) continue;               /* sharpen off and no OSD rule: nothing to peak or re-lay */
         if (amt) peak_rows_2x(o, k, FIELD_W, amt);       /* peak the source grid before duplication (see peak_row_2x) */
         if (text.line != line) text_blocks(s, f, line, &text, PIC_2X_W);
         if (text.n) {
