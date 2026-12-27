@@ -560,11 +560,14 @@ static int sharpen_amt_of(int lvl) {
     static const int amt[4] = { 0, 14, 26, 42 };        /* off, low, medium, high (in 1/64): horizontal peak strength */
     return lvl <= 0 ? 0 : lvl >= 3 ? amt[3] : amt[lvl];
 }
-static void peak_row(uint8_t *o, int width, int amt) {
-    uint8_t buf[PIC_WIDE + 2];                          /* padded copy: buf[1+x] is o[x], edges duplicated */
-    buf[0] = o[0];
-    memcpy(buf + 1, o, (size_t)width);
-    buf[width + 1] = o[width - 1];
+/* Read `src` (a cached scratch copy of the scaled row), write `dst` (the panel framebuffer, which is
+ * write-combined/uncached): the framebuffer is never read back, only written. Reading it back to high-pass
+ * in place was the dominant present-thread cost. */
+static void peak_row(uint8_t *dst, const uint8_t *src, int width, int amt) {
+    uint8_t buf[PIC_WIDE + 2];                          /* padded copy: buf[1+x] is src[x], edges duplicated */
+    buf[0] = src[0];
+    memcpy(buf + 1, src, (size_t)width);
+    buf[width + 1] = src[width - 1];
     int x = 0;
 #ifdef __ARM_NEON
     for (; x + 8 <= width; x += 8) {
@@ -573,34 +576,34 @@ static void peak_row(uint8_t *o, int width, int amt) {
         const int16x8_t r = vreinterpretq_s16_u16(vmovl_u8(vld1_u8(buf + 2 + x)));
         const int16x8_t hp = vsubq_s16(vsubq_s16(vshlq_n_s16(c, 1), l), r);
         const int16x8_t d = vrshrq_n_s16(vmulq_n_s16(hp, (int16_t)amt), 6);
-        vst1_u8(o + x, vqmovun_s16(vaddq_s16(c, d)));
+        vst1_u8(dst + x, vqmovun_s16(vaddq_s16(c, d)));
     }
 #endif
     for (; x < width; x++) {
         const int c = buf[1 + x], hp = 2 * c - buf[x] - buf[2 + x];
         const int v = c + ((amt * hp + 32) >> 6);
-        o[x] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
+        dst[x] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
     }
 }
 /* Native 2x: down_rows_2x has already written each filtered sample into an output pair (o[2i]==o[2i+1]).
  * Peak on that source grid (every other output sample) and write both pixels; high-passing the 1280-wide
  * row directly would difference against the duplicate and add pair-wise ringing on gradients. */
-static void peak_row_2x(uint8_t *o, int src_w, int amt) {
+static void peak_row_2x(uint8_t *dst, const uint8_t *src, int src_w, int amt) {
     uint8_t buf[FIELD_W + 2];                           /* padded copy of the source grid, edges duplicated */
-    buf[0] = o[0];
-    for (int i = 0; i < src_w; i++) buf[1 + i] = o[2 * i];
-    buf[src_w + 1] = o[2 * (src_w - 1)];
+    buf[0] = src[0];
+    for (int i = 0; i < src_w; i++) buf[1 + i] = src[2 * i];
+    buf[src_w + 1] = src[2 * (src_w - 1)];
     for (int i = 0; i < src_w; i++) {
         const int c = buf[1 + i], hp = 2 * c - buf[i] - buf[2 + i];
         const int v = c + ((amt * hp + 32) >> 6);
-        o[2 * i] = o[2 * i + 1] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
+        dst[2 * i] = dst[2 * i + 1] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
     }
 }
-static void peak_rows_2x(uint8_t *const *o, int k, int src_w, int amt) {
-    for (int j = 0; j < k; j++) peak_row_2x(o[j], src_w, amt);
+static void peak_rows_2x(uint8_t *const *dst, uint8_t *const *src, int k, int src_w, int amt) {
+    for (int j = 0; j < k; j++) peak_row_2x(dst[j], src[j], src_w, amt);
 }
-static void peak_rows(uint8_t *const *o, int k, int width, int amt) {
-    for (int j = 0; j < k; j++) peak_row(o[j], width, amt);
+static void peak_rows(uint8_t *const *dst, uint8_t *const *src, int k, int width, int amt) {
+    for (int j = 0; j < k; j++) peak_row(dst[j], src[j], width, amt);
 }
 
 #define ROWS_MAX 3                      /* that share their lines, at a time: 16 taps and 4 lines would not fit in the registers */
@@ -611,30 +614,33 @@ PER_WIDTH void rows_down(const scaler_t *s, const field_t *f, uint8_t *y, uint8_
     const int lvl = __atomic_load_n(&g_sharpen, __ATOMIC_RELAXED);
     const int amt = sharpen_amt_of(lvl);
     const row_tap_t (*vluma)[PIC_H] = lvl >= 2 ? s->luma_sharp : s->luma;   /* vertical luma peaking at Medium/High */
+    uint8_t scr[ROWS_MAX][PIC_WIDE];        /* cached scratch for peaking: scale into it, peak out of it, write the uncached fb write-only */
     for (int row = row0, k; row < row1; row += k) {
         const row_tap_t *rt = &vluma[lower][row];
         for (k = 1; k < ROWS_MAX && row + k < row1 && rt[k].line == rt[0].line; k++) {}
         int line;
         taps_t t[ROWS_MAX];
-        uint8_t *o[ROWS_MAX];
+        uint8_t *o[ROWS_MAX];           /* the panel framebuffer rows (uncached) */
+        uint8_t *d[ROWS_MAX];           /* where the scaler writes: the cached scratch when peaking, else the fb */
         for (int j = 0; j < k; j++) {
             t[j] = ring_taps(s, f, &rt[j], 0, r, &line);
             o[j] = y + (size_t)(row + j) * stride;
+            d[j] = amt ? scr[j] : o[j];
         }
 #ifdef __ARM_NEON
         vtaps_t v[ROWS_MAX];
         for (int j = 0; j < k; j++) v[j] = vtaps(t[j]);
         switch (k) {
-        case 1: down_rows(r, v, o, 1, width); break;
-        case 2: down_rows(r, v, o, 2, width); break;
-        default: down_rows(r, v, o, 3, width); break;
+        case 1: down_rows(r, v, d, 1, width); break;
+        case 2: down_rows(r, v, d, 2, width); break;
+        default: down_rows(r, v, d, 3, width); break;
         }
 #else
         for (int j = 0; j < k; j++)
-            for (int x = 0; x < width; x++) o[j][x] = tap4(r[0][x], r[1][x], r[2][x], r[3][x], t[j].w);
+            for (int x = 0; x < width; x++) d[j][x] = tap4(r[0][x], r[1][x], r[2][x], r[3][x], t[j].w);
 #endif
         if (!amt && s->osd <= 0) continue;              /* sharpen off and no OSD rule: nothing to peak or re-lay */
-        if (amt) peak_rows(o, k, width, amt);           /* luma peaking, before text_row re-lays the OSD */
+        if (amt) peak_rows(o, d, k, width, amt);        /* high-pass the cached scratch into the fb, before text_row re-lays the OSD */
         if (text.line != line) text_blocks(s, f, line, &text, width);
         if (text.n) {
             /* Re-lay OSD text so it keeps the plain kernels: text_taps where the field-shift rule holds,
@@ -696,31 +702,34 @@ ONE_WIDTH void down_2x(scaler_t *s, const field_t *f, uint8_t *y, uint8_t *uv, i
     const int lvl = __atomic_load_n(&g_sharpen, __ATOMIC_RELAXED);
     const int amt = sharpen_amt_of(lvl);
     const row_tap_t (*vluma)[PIC_H] = lvl >= 2 ? s->luma_sharp : s->luma;   /* vertical luma peaking at Medium/High */
+    uint8_t scr[ROWS_MAX_2X][PIC_2X_W];     /* cached scratch for peaking: scale into it, peak out of it, write the uncached fb write-only */
     for (int row = row0, k; row < row1; row += k) {
         const row_tap_t *rt = &vluma[lower][row];
         for (k = 1; k < ROWS_MAX_2X && row + k < row1 && rt[k].line == rt[0].line; k++) {}
         int line;
         taps_t t[ROWS_MAX_2X];
-        uint8_t *o[ROWS_MAX_2X];
+        uint8_t *o[ROWS_MAX_2X];        /* the panel framebuffer rows (uncached) */
+        uint8_t *d[ROWS_MAX_2X];        /* where the scaler writes: the cached scratch when peaking, else the fb */
         for (int j = 0; j < k; j++) {
             t[j] = row_taps(f, &rt[j], f->y[0], r, &line, FIELD_W);
             o[j] = y + (size_t)(row + j) * stride;
+            d[j] = amt ? scr[j] : o[j];
         }
 #ifdef __ARM_NEON
         vtaps_t v[ROWS_MAX_2X];
         for (int j = 0; j < k; j++) v[j] = vtaps(t[j]);
         switch (k) {
-        case 1: down_rows_2x(r, v, o, 1); break;
-        case 2: down_rows_2x(r, v, o, 2); break;
-        case 3: down_rows_2x(r, v, o, 3); break;
-        default: down_rows_2x(r, v, o, 4); break;
+        case 1: down_rows_2x(r, v, d, 1); break;
+        case 2: down_rows_2x(r, v, d, 2); break;
+        case 3: down_rows_2x(r, v, d, 3); break;
+        default: down_rows_2x(r, v, d, 4); break;
         }
 #else
         for (int j = 0; j < k; j++)
-            for (int x = 0; x < FIELD_W; x++) o[j][2 * x] = o[j][2 * x + 1] = tap4(r[0][x], r[1][x], r[2][x], r[3][x], t[j].w);
+            for (int x = 0; x < FIELD_W; x++) d[j][2 * x] = d[j][2 * x + 1] = tap4(r[0][x], r[1][x], r[2][x], r[3][x], t[j].w);
 #endif
         if (!amt && s->osd <= 0) continue;               /* sharpen off and no OSD rule: nothing to peak or re-lay */
-        if (amt) peak_rows_2x(o, k, FIELD_W, amt);       /* peak the source grid before duplication (see peak_row_2x) */
+        if (amt) peak_rows_2x(o, d, k, FIELD_W, amt);    /* high-pass the cached scratch source grid into the fb (see peak_row_2x) */
         if (text.line != line) text_blocks(s, f, line, &text, PIC_2X_W);
         if (text.n) {
             const row_tap_t (*sel)[PIC_H] = s->osd > 0 ? s->text_taps : s->luma;
