@@ -70,6 +70,9 @@ typedef struct {
 void field_calm(calm_t *m, field_t *f, int line0, int line1);     /* lines in order; line0 == 0 begins a field */
 extern int g_calm;                      /* 0: no mixing with the frame before (the setting temporal_filter) */
 extern int g_hold_lost;                 /* the setting hold_lost_lines */
+extern int g_osd_hold;                  /* standing OSD text keeps its blocks this many lines around (view.c, setting osd_hold); 0 off */
+extern int g_osd_blend;                 /* parity-symmetric standing-OSD mask so it stops toggling field to field (setting osd_blend) */
+#define OSD_HOLD_REACH 4                /* lines held around standing text when osd_steady is on */
 
 /* The flight controller's OSD chip draws its text one line higher in every lower field, although the
  * field lies only half a line lower: scaled like the camera's picture, the text shakes by half a
@@ -91,6 +94,11 @@ typedef struct {
     int taps_h, taps_out_h;                 /* field and picture heights the tables below are for */
     row_tap_t luma[2][PIC_H], text_taps[2][PIC_H], chroma[2][PIC_H / 2];  /* by lower */
     int16_t need[2][2][PIC_H / 2];          /* [lower][osd > 0][row / 2]: picture_ready's lowest line */
+    /* standing-OSD de-flicker (osd_steady); at the end so no field above moves -- off keeps the hot path's layout */
+    uint8_t seen[2][FIELD_H][PIC_WIDE / OSD_BLOCK];     /* text_seen: per parity, how steadily each block has been text */
+    uint8_t stand[FIELD_H][PIC_WIDE / OSD_BLOCK];       /* text_stand: the standing mask (g_osd_blend => parity-symmetric) */
+    uint8_t hold[FIELD_H][PIC_WIDE / OSD_BLOCK];        /* text_hold: blocks held as text this field */
+    int held;                                           /* hold is filled for this field */
 } scaler_t;                                 /* one per thread of use */
 /* Brightness, contrast and colour (../tone.h) of the field's lines, after field_calm, which goes by the
  * noise in the decoder's own codes and keeps its lines as they were, and before picture_across. After picture_begin, once
