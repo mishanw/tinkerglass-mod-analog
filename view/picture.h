@@ -20,6 +20,7 @@
 typedef struct {
     int h;                      /* lines */
     int lower;                  /* its lines lie between (below) those of the other field */
+    int progressive;            /* 1: Progressive (spark repair clamps to same-order samples only); 0 (default): interlaced, may use the other order's last frame */
     uint64_t t_us;              /* when its last samples arrived */
     uint8_t noise[FIELD_H];     /* per line, the decoder's line_noise */
     uint8_t tip[FIELD_H];       /* per line, the decoder's tip_noise: the picture's noise in luma codes, x4; field_calm smooths it for field_grain */
@@ -70,7 +71,6 @@ typedef struct {
 void field_calm(calm_t *m, field_t *f, int line0, int line1);     /* lines in order; line0 == 0 begins a field */
 extern int g_calm;                      /* 0: no mixing with the frame before (the setting temporal_filter) */
 extern int g_hold_lost;                 /* the setting hold_lost_lines */
-extern int g_weave;                     /* 1: interlaced, spark repair may use the other field's last frame; 0: Progressive, one order, use this frame's own neighbour lines */
 
 /* The flight controller's OSD chip draws its text one line higher in every lower field, although the
  * field lies only half a line lower: scaled like the camera's picture, the text shakes by half a

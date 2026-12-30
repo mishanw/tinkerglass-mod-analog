@@ -338,7 +338,7 @@ static fm_cvbs_demod_t D;
 static struct {
     field_t *f; unsigned slot; int lines;       /* the field being decoded; NULL: nobody wants it */
     parity_t parity;
-    int weave_seed;                             /* Interlaced: the order of the first field after a reset, to alternate from */
+    int weave_seed; unsigned weave_n0;          /* Interlaced: the order to alternate from, and the field count it was taken at */
     uint32_t hsync0;                            /* the decoder's line sync count when it began */
     unsigned jumps, steps;                      /* noise(), of this field */
     unsigned fields, synced;
@@ -387,12 +387,15 @@ static void field_begin(void) {
     D.phase_changed = 0;
     v_locked = D.v_locked;
     int lower = parity_next(&V.parity, D.vs_frac);
+    static int prev_mode = FIELD_AUTO;
     if (g_field_mode == FIELD_PROGRESSIVE) lower = 0;                   /* one field order throughout: fields never weave, each stands as a full frame */
     else if (g_field_mode == FIELD_INTERLACED) {                        /* force the two field orders to alternate, so fields always weave */
-        if (V.parity.n <= 1) V.weave_seed = lower;                     /* the first field after a reset takes the sync's order, as Auto does */
-        lower = V.weave_seed ^ (int)((V.parity.n - 1) & 1);            /* then alternate from it, by the field count (skips folded in at decode()) */
+        if (prev_mode != FIELD_INTERLACED || V.parity.n <= 1) {        /* on entry to Interlaced, or after a parity reset: base on the sync's order, as Auto gives it */
+            V.weave_seed = lower; V.weave_n0 = V.parity.n;
+        }
+        lower = V.weave_seed ^ (int)((V.parity.n - V.weave_n0) & 1);   /* then alternate from that base; dropped fields fold into parity.n at decode() */
     }
-    g_weave = g_field_mode != FIELD_PROGRESSIVE;                        /* Progressive: spark repair uses this frame's own lines, not a stale other order */
+    prev_mode = g_field_mode;
     V.hsync0 = D.hsync_count; V.lines = 0; V.f = NULL;
     pthread_mutex_lock(&P.mu);
     if (P.begun - P.taken < FIELDS) {
@@ -400,6 +403,7 @@ static void field_begin(void) {
         V.f = &P.f[V.slot];
         V.f->h = D.out_h == 288 ? 288 : 240;
         V.f->lower = lower;
+        V.f->progressive = g_field_mode == FIELD_PROGRESSIVE;  /* travels with the field, so the scaler reads this field's choice, not the newest decoded one */
         P.lines[V.slot] = 0; P.state[V.slot] = GROWING;
         P.begun++;
         pthread_cond_broadcast(&P.cv);
