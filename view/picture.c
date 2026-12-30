@@ -214,12 +214,12 @@ static void text_seen(scaler_t *s, int l, int n) {
     uint8_t *seen = s->seen[s->lower != 0][l];
     const uint8_t *text = s->text[l];
     for (int b = 0; b < n; b++) {
-        const int v = text[b] ? seen[b] + OSD_SEEN_UP : seen[b] - OSD_SEEN_DOWN;
+        const int v = (text[b] & 1) ? seen[b] + OSD_SEEN_UP : seen[b] - OSD_SEEN_DOWN;
         seen[b] = (uint8_t)(v < 0 ? 0 : v > OSD_SEEN_MOST ? OSD_SEEN_MOST : v);
     }
 }
 
-/* The standing-OSD mask text_hold reads. g_osd_blend == 0: this parity's own seen (byte-identical to off). On:
+/* The standing-OSD mask text_hold reads. s->osd_blend == 0: this parity's own seen (byte-identical to off). On:
  * parity-symmetric -- a block steady in EITHER parity (the other taken one field line over, the chip's rule) stands
  * here too, so the mask no longer toggles field to field. */
 static void text_stand(scaler_t *s, int h) {
@@ -232,7 +232,7 @@ static void text_stand(scaler_t *s, int h) {
         const int lo = l2 < 0 ? 0 : l2 >= h ? h - 1 : l2;
         for (int b = 0; b < N; b++) {
             const int me = mine[l][b] >= OSD_STEADY, ot = other[lo][b] >= OSD_STEADY;
-            s->stand[l][b] = (uint8_t)(g_osd_blend ? (me | ot) : me);
+            s->stand[l][b] = (uint8_t)(s->osd_blend ? (me | ot) : me);
         }
     }
 }
@@ -274,8 +274,9 @@ PER_WIDTH void find_text(scaler_t *s, int l, int width) {
         const uint8x16_t h4 = vpmaxq_u8(vpmaxq_u8(vpmaxq_u8(x[0], x[1]), vpmaxq_u8(x[2], x[3])), vpmaxq_u8(vpmaxq_u8(x[4], x[5]), vpmaxq_u8(x[6], x[7])));
         const uint8x16_t l4 = vpminq_u8(vpminq_u8(vpminq_u8(x[0], x[1]), vpminq_u8(x[2], x[3])), vpminq_u8(vpminq_u8(x[4], x[5]), vpminq_u8(x[6], x[7])));
         const uint8x8_t hi = vpmax_u8(vget_low_u8(h4), vget_high_u8(h4)), lo = vpmin_u8(vget_low_u8(l4), vget_high_u8(l4));
-        const uint8x8_t t = vand_u8(vcge_u8(hi, vdup_n_u8(white)), vcle_u8(lo, vdup_n_u8(black)));
-        vst1_u8(text + b, vand_u8(t, vdup_n_u8(1)));
+        const uint8x8_t lit = vcge_u8(hi, vdup_n_u8(white));
+        const uint8x8_t t = vand_u8(lit, vcle_u8(lo, vdup_n_u8(black)));
+        vst1_u8(text + b, vorr_u8(vand_u8(t, vdup_n_u8(1)), vand_u8(lit, vdup_n_u8(2))));
         if (vget_lane_u64(vreinterpret_u64_u8(t), 0)) {
             const uint8x16_t w = vdupq_n_u8(white);
             uint8x16_t c[8];
@@ -293,11 +294,12 @@ PER_WIDTH void find_text(scaler_t *s, int l, int width) {
             lo = p[x] < lo ? p[x] : lo;
             c = (uint8_t)(c + (p[x] >= white));
         }
-        text[b] = hi >= white && lo <= black;
-        n += text[b] ? c : 0;
+        const int lit = hi >= white;
+        text[b] = (uint8_t)((lit && lo <= black) | (lit << 1));
+        n += (text[b] & 1) ? c : 0;
     }
     s->white[0][l] = (uint16_t)n;
-    if (g_osd_hold) text_seen(s, l, width / OSD_BLOCK);
+    if (s->osd_hold) text_seen(s, l, width / OSD_BLOCK);
 }
 
 /* Native 2x: scan source pixels directly in 8-px blocks (= 16 doubled output px) without writing s->across */
@@ -315,8 +317,9 @@ static void find_text_2x(scaler_t *s, const field_t *f, int l) {
                                       vpmax_u8(vpmax_u8(x[4], x[5]), vpmax_u8(x[6], x[7])));
         const uint8x8_t l4 = vpmin_u8(vpmin_u8(vpmin_u8(x[0], x[1]), vpmin_u8(x[2], x[3])),
                                       vpmin_u8(vpmin_u8(x[4], x[5]), vpmin_u8(x[6], x[7])));
-        const uint8x8_t t = vand_u8(vcge_u8(h4, vdup_n_u8(white)), vcle_u8(l4, vdup_n_u8(black)));
-        vst1_u8(text + b, vand_u8(t, vdup_n_u8(1)));
+        const uint8x8_t lit = vcge_u8(h4, vdup_n_u8(white));
+        const uint8x8_t t = vand_u8(lit, vcle_u8(l4, vdup_n_u8(black)));
+        vst1_u8(text + b, vorr_u8(vand_u8(t, vdup_n_u8(1)), vand_u8(lit, vdup_n_u8(2))));
         if (vget_lane_u64(vreinterpret_u64_u8(t), 0)) {
             const uint8x8_t w = vdup_n_u8(white);
             uint8x8_t c[8];
@@ -335,11 +338,12 @@ static void find_text_2x(scaler_t *s, const field_t *f, int l) {
             lo = p[x] < lo ? p[x] : lo;
             c = (uint8_t)(c + (p[x] >= white));
         }
-        text[b] = hi >= white && lo <= black;
-        n += text[b] ? 2u * c : 0;
+        const int lit = hi >= white;
+        text[b] = (uint8_t)((lit && lo <= black) | (lit << 1));
+        n += (text[b] & 1) ? 2u * c : 0;
     }
     s->white[0][l] = (uint16_t)n;
-    if (g_osd_hold) text_seen(s, l, FIELD_W / (OSD_BLOCK / 2));
+    if (s->osd_hold) text_seen(s, l, FIELD_W / (OSD_BLOCK / 2));
 }
 
 static void build_taps(scaler_t *s, int h, int out_h);
@@ -359,10 +363,16 @@ void picture_begin(scaler_t *s, const field_t *f) {
     memcpy(s->white[1], s->white[0], sizeof s->white[0]);
     memset(s->ring, 0xff, sizeof s->ring);     /* another field */
     if (s->taps_h != f->h || s->taps_out_h != g_height) build_taps(s, f->h, g_height);
+    /* Take the setting once here so a reload mid-field can't change it under the scaler thread (one value a field),
+     * and drop the standing-text history on an off->on turn or a field-height change: without that, re-enabling or a
+     * PAL<->NTSC change would rebuild masks from counts for text that is no longer there. */
+    if (g_osd_hold && (!s->osd_hold || s->h != f->h)) memset(s->seen, 0, sizeof s->seen);
+    s->osd_hold = g_osd_hold;
+    s->osd_blend = g_osd_blend;
     s->h = f->h;
     s->lower = f->lower;
     s->held = 0;
-    if (g_osd_hold && s->osd > 0) { text_stand(s, f->h); text_hold(s, f->h, g_osd_hold); }
+    if (s->osd_hold && s->osd > 0) { text_stand(s, f->h); text_hold(s, f->h, s->osd_hold); }
     s->osd_white = OSD_WHITE;
     s->osd_black = OSD_BLACK;
 }
@@ -562,8 +572,13 @@ typedef struct { int line, n; uint16_t x[PIC_WIDE / OSD_BLOCK]; } text_blocks_t;
 PER_WIDTH void text_blocks(const scaler_t *s, const field_t *f, int line, text_blocks_t *t, int width) {
     const int N = width / OSD_BLOCK;
     uint8_t near[PIC_WIDE / OSD_BLOCK + 4] = { 0 };     /* with a margin, for the black edge: two blocks in 16:9, they are narrower */
+    /* A block is placed by the chip's rule when it has text now (bit 0), or -- while a standing OSD is held -- when it
+     * is held AND still lit now (bit 1). The lit test keeps a held block from pulling moving background through the
+     * text taps: a letter's stroke stays bright through the fields its black edge is missed, but background that has
+     * drifted under a held row is not near-white, so it is left on the ordinary path. */
     for (int l = line - 1 < 0 ? 0 : line - 1; l <= line + 2 && l < f->h; l++)
-        for (int b = 0; b < N; b++) near[b + 2] |= s->text[l][b] | (s->held ? s->hold[l][b] : 0);
+        for (int b = 0; b < N; b++)
+            near[b + 2] |= (s->text[l][b] & 1) | ((s->held && (s->text[l][b] & 2)) ? s->hold[l][b] : 0);
     t->line = line;
     t->n = 0;
     for (int b = 0; b < N; b++)

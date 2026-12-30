@@ -87,7 +87,7 @@ typedef struct {
     _Alignas(64) uint8_t across[RING][PIC_WIDE];        /* Y, by field line % RING */
     _Alignas(64) uint8_t across_c[2][RING][PIC_WIDE / 2];   /* Cb, Cr */
     int16_t ring[RING];                     /* the field line in each, -1: none */
-    uint8_t text[FIELD_H][PIC_WIDE / OSD_BLOCK];
+    uint8_t text[FIELD_H][PIC_WIDE / OSD_BLOCK];   /* bit 0: text (hard white by black); bit 1: lit (a near-white pixel) */
     uint16_t white[2][FIELD_H];             /* per line: this field's and the one before */
     int h, lower, osd;                      /* osd > 0: the rule applies */
     uint8_t osd_white, osd_black;           /* OSD_WHITE and OSD_BLACK, as field_tone leaves them */
@@ -99,6 +99,7 @@ typedef struct {
     uint8_t stand[FIELD_H][PIC_WIDE / OSD_BLOCK];       /* text_stand: the standing mask (g_osd_blend => parity-symmetric) */
     uint8_t hold[FIELD_H][PIC_WIDE / OSD_BLOCK];        /* text_hold: blocks held as text this field */
     int held;                                           /* hold is filled for this field */
+    int osd_hold, osd_blend;                            /* g_osd_hold/g_osd_blend, taken once at picture_begin (one value per field) */
 } scaler_t;                                 /* one per thread of use */
 /* Brightness, contrast and colour (../tone.h) of the field's lines, after field_calm, which goes by the
  * noise in the decoder's own codes and keeps its lines as they were, and before picture_across. After picture_begin, once
