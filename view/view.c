@@ -377,6 +377,7 @@ static void camera_rate(void) {
     pthread_mutex_unlock(&G.mu);
 }
 
+static int g_field_mode;                /* field_mode: FIELD_AUTO / FIELD_PROGRESSIVE / FIELD_INTERLACED */
 static void field_begin(void) {
     K.done = 0;
     /* a new field phase (the decoder's flywheel locked onto one): the votes of the old one say nothing */
@@ -384,7 +385,9 @@ static void field_begin(void) {
     if (D.phase_changed || (D.v_locked && !v_locked)) memset(&V.parity, 0, sizeof V.parity);
     D.phase_changed = 0;
     v_locked = D.v_locked;
-    const int lower = parity_next(&V.parity, D.vs_frac);
+    int lower = parity_next(&V.parity, D.vs_frac);
+    if (g_field_mode == FIELD_PROGRESSIVE) lower = 0;                   /* one field order throughout: fields never weave, each stands as a full frame */
+    else if (g_field_mode == FIELD_INTERLACED) lower = V.parity.n & 1;  /* force the two field orders to alternate, so fields always weave */
     V.hsync0 = D.hsync_count; V.lines = 0; V.f = NULL;
     pthread_mutex_lock(&P.mu);
     if (P.begun - P.taken < FIELDS) {
@@ -1134,6 +1137,7 @@ int main(int argc, char **argv) {
     settings_apply(&set, &D.despike, &D.steady_black, &g_calm, &g_lowpass, &g_follow, &D.flywheel, &g_hold_lost, &g_grain);
     D.no_weak = !set.weak_picture;
     D.xc_on = set.cross_colour;
+    g_field_mode = set.field_mode;
     D.late_core = g_calm;
     if (screen_open(g_width, g_height, still_wanted) < 0) goto out;
     show_black();
@@ -1223,6 +1227,7 @@ int main(int argc, char **argv) {
                 settings_apply(&set, &D.despike, &D.steady_black, &g_calm, &g_lowpass, &g_follow, &D.flywheel, &g_hold_lost, &g_grain);
                 D.no_weak = !set.weak_picture;
                 D.xc_on = set.cross_colour;
+    g_field_mode = set.field_mode;
                 D.late_core = g_calm;
             }
             later_call(LATER_READ, settings_fetch);
