@@ -855,8 +855,12 @@ static void spark_line(calm_t *m, field_t *f, int k, int l) {
     const uint8_t *mk = f->click[l], *was = m->click[k][l];
     int marked = 0;
     for (int b = 0; b < FIELD_W / 8; b++) marked += __builtin_popcount(mk[b]);
-    if (!marked || marked * 100 > FIELD_W * SPARK_LINE_MOST || l == 0 || l + 1 >= f->h || m->seen[0] < 2 || m->seen[1] < 2) return;
-    const uint8_t *a = m->above, *p = m->y[k][l], *u = m->y[!k][k ? l : l - 1], *dn = m->y[!k][k ? l + 1 : l];
+    if (!marked || marked * 100 > FIELD_W * SPARK_LINE_MOST || l == 0 || l + 1 >= f->h || m->seen[k] < 2 || (g_weave && m->seen[!k] < 2)) return;
+    const uint8_t *a = m->above, *p = m->y[k][l];
+    /* The two lines bracketing this one: the other field's last frame when interlacing, but this frame's own lines
+     * when Progressive -- there the other order's memory is never refreshed, so it would be a stale field. */
+    const uint8_t *u = g_weave ? m->y[!k][k ? l : l - 1] : f->y[l - 1];
+    const uint8_t *dn = g_weave ? m->y[!k][k ? l + 1 : l] : f->y[l + 1];
     uint8_t *y = f->y[l];
     for (int b = 0; b < FIELD_W / 8; b++) {
         const unsigned bits = mk[b] & ~was[b];
@@ -869,7 +873,9 @@ static void spark_line(calm_t *m, field_t *f, int k, int l) {
             /* the colour the same way, if it stands out too. The line before's is the one kept of it: the field's own is the
              * same, but may have been through field_tone by now */
             for (int c = 0; c < 2; c++) {
-                const int cx = x >> 1, cA = m->c[k][c][l - 1][cx], cP = m->c[k][c][l][cx], cU = m->c[!k][c][k ? l : l - 1][cx], cD = m->c[!k][c][k ? l + 1 : l][cx], cV = f->c[c][l][cx];
+                const int cx = x >> 1, cA = m->c[k][c][l - 1][cx], cP = m->c[k][c][l][cx],
+                    cU = g_weave ? m->c[!k][c][k ? l : l - 1][cx] : f->c[c][l - 1][cx],
+                    cD = g_weave ? m->c[!k][c][k ? l + 1 : l][cx] : f->c[c][l + 1][cx], cV = f->c[c][l][cx];
                 if (cV > mx(mx(cA, cP), mx(cU, cD)) + SPARK_T / 2 || cV < mn(mn(cA, cP), mn(cU, cD)) - SPARK_T / 2)
                     f->c[c][l][cx] = (uint8_t)((mx(mn(cA, cP), mn(cU, cD)) + mn(mx(cA, cP), mx(cU, cD)) + 1) >> 1);
             }
@@ -953,6 +959,7 @@ static void calm_colour(uint8_t *u, uint8_t *v, uint8_t *ou, uint8_t *ov, uint8_
 
 int g_calm = 1;
 int g_hold_lost = 1;
+int g_weave = 1;
 
 void field_calm(calm_t *m, field_t *f, int line0, int line1) {
     const int k = f->lower != 0;

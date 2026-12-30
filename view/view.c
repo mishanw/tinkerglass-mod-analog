@@ -338,6 +338,7 @@ static fm_cvbs_demod_t D;
 static struct {
     field_t *f; unsigned slot; int lines;       /* the field being decoded; NULL: nobody wants it */
     parity_t parity;
+    int weave_seed;                             /* Interlaced: the order of the first field after a reset, to alternate from */
     uint32_t hsync0;                            /* the decoder's line sync count when it began */
     unsigned jumps, steps;                      /* noise(), of this field */
     unsigned fields, synced;
@@ -387,7 +388,11 @@ static void field_begin(void) {
     v_locked = D.v_locked;
     int lower = parity_next(&V.parity, D.vs_frac);
     if (g_field_mode == FIELD_PROGRESSIVE) lower = 0;                   /* one field order throughout: fields never weave, each stands as a full frame */
-    else if (g_field_mode == FIELD_INTERLACED) lower = V.parity.n & 1;  /* force the two field orders to alternate, so fields always weave */
+    else if (g_field_mode == FIELD_INTERLACED) {                        /* force the two field orders to alternate, so fields always weave */
+        if (V.parity.n <= 1) V.weave_seed = lower;                     /* the first field after a reset takes the sync's order, as Auto does */
+        lower = V.weave_seed ^ (int)((V.parity.n - 1) & 1);            /* then alternate from it, by the field count (skips folded in at decode()) */
+    }
+    g_weave = g_field_mode != FIELD_PROGRESSIVE;                        /* Progressive: spark repair uses this frame's own lines, not a stale other order */
     V.hsync0 = D.hsync_count; V.lines = 0; V.f = NULL;
     pthread_mutex_lock(&P.mu);
     if (P.begun - P.taken < FIELDS) {
@@ -1227,7 +1232,7 @@ int main(int argc, char **argv) {
                 settings_apply(&set, &D.despike, &D.steady_black, &g_calm, &g_lowpass, &g_follow, &D.flywheel, &g_hold_lost, &g_grain);
                 D.no_weak = !set.weak_picture;
                 D.xc_on = set.cross_colour;
-    g_field_mode = set.field_mode;
+                g_field_mode = set.field_mode;
                 D.late_core = g_calm;
             }
             later_call(LATER_READ, settings_fetch);

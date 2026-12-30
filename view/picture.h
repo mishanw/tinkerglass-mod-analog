@@ -70,6 +70,7 @@ typedef struct {
 void field_calm(calm_t *m, field_t *f, int line0, int line1);     /* lines in order; line0 == 0 begins a field */
 extern int g_calm;                      /* 0: no mixing with the frame before (the setting temporal_filter) */
 extern int g_hold_lost;                 /* the setting hold_lost_lines */
+extern int g_weave;                     /* 1: interlaced, spark repair may use the other field's last frame; 0: Progressive, one order, use this frame's own neighbour lines */
 
 /* The flight controller's OSD chip draws its text one line higher in every lower field, although the
  * field lies only half a line lower: scaled like the camera's picture, the text shakes by half a
