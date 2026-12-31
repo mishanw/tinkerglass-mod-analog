@@ -177,7 +177,7 @@
         "Interlaced"
       ],
       "live": true,
-      "help": "Auto reads each field's order from its sync and weaves the two together. Progressive holds one order so fields never weave, each shown as a full frame \u2014 steadier on a progressive-like or flapping weak picture. Interlaced forces the orders to alternate so fields always weave."
+      "help": "Field order: Auto, Progressive or Interlaced."
     },
     "picture_shape": {
       "type": "enum",
@@ -282,7 +282,7 @@
       "label": "Steady OSD",
       "default": false,
       "live": true,
-      "help": "Holds standing OSD text (the crosshair, icons and numbers that do not move) in place from field to field, so it stops the field-rate bob the flight-controller's half-line text shift gives it. The moving picture is unchanged. NTSC and PAL. Applies at once."
+      "help": "Holds standing OSD text so it stops the field bob."
     },
     "sync_flywheel": {
       "type": "bool",
@@ -370,7 +370,7 @@
       "default": "Off",
       "options": ["Off", "Low", "Medium", "High"],
       "live": true,
-      "help": "Edge peaking on the picture's luma: sharper fine detail on a strong link. Low peaks across the scan line; Medium and High also sharpen vertically (crisper horizon and window-blind lines). Too high adds halos and makes grain stand out. The OSD text keeps its own crispness. Applies at once."
+      "help": "Edge peaking on luma. Off/Low/Medium/High."
     }
   },
   "menu": [
