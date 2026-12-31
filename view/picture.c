@@ -312,6 +312,7 @@ void picture_begin(scaler_t *s, const field_t *f) {
     s->lower = f->lower;
     s->osd_white = OSD_WHITE;
     s->osd_black = OSD_BLACK;
+    s->sharpen = __atomic_load_n(&g_sharpen, __ATOMIC_RELAXED);   /* one level for this whole field, even if the setting changes mid-field */
 }
 
 /* Field line l across into its place in the ring */
@@ -611,7 +612,7 @@ PER_WIDTH void rows_down(const scaler_t *s, const field_t *f, uint8_t *y, uint8_
     const uint8_t *r[4], *q[4];
     text_blocks_t text = { .line = -FIELD_H };
     const int lower = f->lower != 0;
-    const int lvl = __atomic_load_n(&g_sharpen, __ATOMIC_RELAXED);
+    const int lvl = s->sharpen;
     const int amt = sharpen_amt_of(lvl);
     const row_tap_t (*vluma)[PIC_H] = lvl >= 2 ? s->luma_sharp : s->luma;   /* vertical luma peaking at Medium/High */
     uint8_t scr[ROWS_MAX][PIC_WIDE];        /* cached scratch for peaking: scale into it, peak out of it, write the uncached fb write-only */
@@ -699,7 +700,7 @@ ONE_WIDTH void down_2x(scaler_t *s, const field_t *f, uint8_t *y, uint8_t *uv, i
     const uint8_t *r[4], *q[4];
     text_blocks_t text = { .line = -FIELD_H };
     const int lower = f->lower != 0;
-    const int lvl = __atomic_load_n(&g_sharpen, __ATOMIC_RELAXED);
+    const int lvl = s->sharpen;
     const int amt = sharpen_amt_of(lvl);
     const row_tap_t (*vluma)[PIC_H] = lvl >= 2 ? s->luma_sharp : s->luma;   /* vertical luma peaking at Medium/High */
     uint8_t scr[ROWS_MAX_2X][PIC_2X_W];     /* cached scratch for peaking: scale into it, peak out of it, write the uncached fb write-only */

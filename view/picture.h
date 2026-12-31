@@ -88,6 +88,7 @@ typedef struct {
     uint8_t text[FIELD_H][PIC_WIDE / OSD_BLOCK];
     uint16_t white[2][FIELD_H];             /* per line: this field's and the one before */
     int h, lower, osd;                      /* osd > 0: the rule applies */
+    int sharpen;                            /* g_sharpen captured per field at picture_begin, so one level holds for every row batch */
     uint8_t osd_white, osd_black;           /* OSD_WHITE and OSD_BLACK, as field_tone leaves them */
     int taps_h, taps_out_h;                 /* field and picture heights the tables below are for */
     row_tap_t luma[2][PIC_H], text_taps[2][PIC_H], chroma[2][PIC_H / 2];  /* by lower */
