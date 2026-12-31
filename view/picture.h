@@ -71,6 +71,9 @@ void field_calm(calm_t *m, field_t *f, int line0, int line1);     /* lines in or
 extern int g_calm;                      /* 0: no mixing with the frame before (the setting temporal_filter) */
 extern int g_hold_lost;                 /* the setting hold_lost_lines */
 extern int g_sharpen;                   /* luma edge peaking: 0 off, 1 low, 2 medium, 3 high (the setting sharpen) */
+extern int g_osd_hold;                  /* standing OSD text keeps its blocks this many lines around (view.c, setting osd_hold); 0 off */
+extern int g_osd_blend;                 /* parity-symmetric standing-OSD mask so it stops toggling field to field (setting osd_blend) */
+#define OSD_HOLD_REACH 4                /* lines held around standing text when osd_steady is on */
 
 /* The flight controller's OSD chip draws its text one line higher in every lower field, although the
  * field lies only half a line lower: scaled like the camera's picture, the text shakes by half a
@@ -85,7 +88,7 @@ typedef struct {
     _Alignas(64) uint8_t across[RING][PIC_WIDE];        /* Y, by field line % RING */
     _Alignas(64) uint8_t across_c[2][RING][PIC_WIDE / 2];   /* Cb, Cr */
     int16_t ring[RING];                     /* the field line in each, -1: none */
-    uint8_t text[FIELD_H][PIC_WIDE / OSD_BLOCK];
+    uint8_t text[FIELD_H][PIC_WIDE / OSD_BLOCK];   /* bit 0: text (hard white by black); bit 1: lit (a near-white pixel) */
     uint16_t white[2][FIELD_H];             /* per line: this field's and the one before */
     int h, lower, osd;                      /* osd > 0: the rule applies */
     int sharpen;                            /* g_sharpen captured per field at picture_begin, so one level holds for every row batch */
@@ -94,6 +97,12 @@ typedef struct {
     row_tap_t luma[2][PIC_H], text_taps[2][PIC_H], chroma[2][PIC_H / 2];  /* by lower */
     row_tap_t luma_sharp[2][PIC_H];         /* vertical luma taps with a sharper cubic (edge peaking), used when sharpen >= Medium */
     int16_t need[2][2][PIC_H / 2];          /* [lower][osd > 0][row / 2]: picture_ready's lowest line */
+    /* standing-OSD de-flicker (osd_steady); at the end so no field above moves -- off keeps the hot path's layout */
+    uint8_t seen[2][FIELD_H][PIC_WIDE / OSD_BLOCK];     /* text_seen: per parity, how steadily each block has been text */
+    uint8_t stand[FIELD_H][PIC_WIDE / OSD_BLOCK];       /* text_stand: the standing mask (g_osd_blend => parity-symmetric) */
+    uint8_t hold[FIELD_H][PIC_WIDE / OSD_BLOCK];        /* text_hold: blocks held as text this field */
+    int held;                                           /* hold is filled for this field */
+    int osd_hold, osd_blend;                            /* g_osd_hold/g_osd_blend, taken once at picture_begin (one value per field) */
 } scaler_t;                                 /* one per thread of use */
 /* Brightness, contrast and colour (../tone.h) of the field's lines, after field_calm, which goes by the
  * noise in the decoder's own codes and keeps its lines as they were, and before picture_across. After picture_begin, once

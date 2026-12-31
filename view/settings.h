@@ -24,6 +24,7 @@ typedef struct {
     int cross_colour;   /* NTSC: soften and halve the colour where a line's luma differs from the line before's (cross_colour()) */
     int cp_offload;     /* four antennas: run MRC on Sparrow2 CP core (IQP_F_CP_OFFLOAD) */
     int sharpen;        /* luma edge peaking (picture.c g_sharpen): 0 off, 1 low, 2 medium, 3 high */
+    int osd_steady;     /* hold standing OSD text across fields with a parity-symmetric mask, to stop its field-rate bob (picture.c g_osd_hold + g_osd_blend) */
     /* the reception HUD (hud.c), g3_analog_hud.h's G3H_* values */
     int hud_side, hud_vpos, hud_size;
 } analog_settings_t;
